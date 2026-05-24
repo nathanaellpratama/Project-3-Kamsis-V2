@@ -1,0 +1,11 @@
+**/*.log
+**/__pycache__
+**/*.pyc
+**/*.pyo
+.git
+.gitignore
+README.md
+*.code-workspace
+.vscode
+logs/
+**/backups/

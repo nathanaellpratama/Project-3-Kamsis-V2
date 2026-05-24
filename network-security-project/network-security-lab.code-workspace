@@ -1,0 +1,207 @@
+{
+  "folders": [
+    {
+      "name": "🛡️ Network Security Lab",
+      "path": "."
+    }
+  ],
+  "settings": {
+    "workbench.colorTheme": "Default Dark Modern",
+    "editor.fontSize": 13,
+    "editor.fontFamily": "'JetBrains Mono', 'Cascadia Code', Consolas, monospace",
+    "editor.fontLigatures": true,
+    "editor.tabSize": 4,
+    "editor.wordWrap": "on",
+    "editor.formatOnSave": true,
+    "editor.rulers": [100],
+    "editor.minimap.enabled": true,
+    "files.trimTrailingWhitespace": true,
+    "files.insertFinalNewline": true,
+
+    "terminal.integrated.defaultProfile.linux": "bash",
+    "terminal.integrated.fontSize": 13,
+    "terminal.integrated.fontFamily": "monospace",
+
+    "explorer.fileNesting.enabled": true,
+    "explorer.fileNesting.patterns": {
+      "docker-compose.yml": "docker-compose.*.yml,.dockerignore",
+      "*.sh": "${capture}.log"
+    },
+    "explorer.sortOrder": "type",
+
+    "files.associations": {
+      "*.rules": "plaintext",
+      "*.conf":  "nginx",
+      "snort.conf": "plaintext",
+      "*.sh": "shellscript",
+      "supervisord.conf": "ini",
+      "Dockerfile*": "dockerfile",
+      "whitelist.txt": "plaintext",
+      "*.sql": "sql"
+    },
+
+    "docker.showExplorer": true,
+
+    "[python]": {
+      "editor.defaultFormatter": "ms-python.python",
+      "editor.tabSize": 4
+    },
+    "[shellscript]": {
+      "editor.tabSize": 4
+    },
+    "[php]": {
+      "editor.tabSize": 4,
+      "editor.defaultFormatter": "bmewburn.vscode-intelephense-client"
+    },
+    "[sql]": {
+      "editor.tabSize": 4
+    },
+    "[dockerfile]": {
+      "editor.tabSize": 4
+    }
+  },
+  "extensions": {
+    "recommendations": [
+      "ms-azuretools.vscode-docker",
+      "ms-python.python",
+      "bmewburn.vscode-intelephense-client",
+      "timonwong.shellcheck",
+      "foxundermoon.shell-format",
+      "mtxr.sqltools",
+      "eriklynd.json-tools",
+      "redhat.vscode-yaml",
+      "DotJoshJohnson.xml",
+      "mikestead.dotenv",
+      "usernamehw.errorlens",
+      "eamodio.gitlens"
+    ]
+  },
+  "tasks": {
+    "version": "2.0.0",
+    "tasks": [
+      {
+        "label": "🚀 Start All Containers",
+        "type": "shell",
+        "command": "docker compose up --build -d",
+        "group": { "kind": "build", "isDefault": true },
+        "presentation": { "reveal": "always", "panel": "new" }
+      },
+      {
+        "label": "🛑 Stop All Containers",
+        "type": "shell",
+        "command": "docker compose down",
+        "group": "build",
+        "presentation": { "reveal": "always", "panel": "new" }
+      },
+      {
+        "label": "📋 Show Logs (all)",
+        "type": "shell",
+        "command": "docker compose logs -f",
+        "group": "build",
+        "presentation": { "reveal": "always", "panel": "shared" }
+      },
+      {
+        "label": "📋 Logs: Snort Container",
+        "type": "shell",
+        "command": "docker compose logs -f snort-acl",
+        "group": "build",
+        "presentation": { "reveal": "always", "panel": "shared" }
+      },
+      {
+        "label": "🔍 Snort Alert Log (tail)",
+        "type": "shell",
+        "command": "docker exec c2-snort-acl tail -f /var/log/snort/alert",
+        "group": "test",
+        "presentation": { "reveal": "always", "panel": "shared" }
+      },
+      {
+        "label": "📜 Rule Status",
+        "type": "shell",
+        "command": "docker exec c2-snort-acl /scripts/update-rules.sh --status",
+        "group": "test",
+        "presentation": { "reveal": "always", "panel": "shared" }
+      },
+      {
+        "label": "🔄 Update Rules (all)",
+        "type": "shell",
+        "command": "docker exec c2-snort-acl /scripts/update-rules.sh",
+        "group": "test",
+        "presentation": { "reveal": "always", "panel": "shared" }
+      },
+      {
+        "label": "🚫 List Blocked IPs",
+        "type": "shell",
+        "command": "docker exec c2-snort-acl /scripts/manage-ips.sh list",
+        "group": "test",
+        "presentation": { "reveal": "always", "panel": "shared" }
+      },
+      {
+        "label": "🧪 Run Attack Simulation",
+        "type": "shell",
+        "command": "docker exec -it c3-user bash /scripts/02-attack-sim.sh",
+        "group": "test",
+        "presentation": { "reveal": "always", "panel": "new" }
+      },
+      {
+        "label": "🌐 Open Dashboard",
+        "type": "shell",
+        "command": "xdg-open http://localhost:8888 2>/dev/null || open http://localhost:8888 2>/dev/null || echo 'Open: http://localhost:8888'",
+        "group": "test",
+        "presentation": { "reveal": "silent", "panel": "shared" }
+      },
+      {
+        "label": "🔁 Rebuild Snort Container",
+        "type": "shell",
+        "command": "docker compose up --build -d snort-acl",
+        "group": "build",
+        "presentation": { "reveal": "always", "panel": "new" }
+      },
+      {
+        "label": "🐚 Shell: Snort Container",
+        "type": "shell",
+        "command": "docker exec -it c2-snort-acl bash",
+        "group": "test",
+        "presentation": { "reveal": "always", "panel": "new" }
+      },
+      {
+        "label": "🐚 Shell: Web-DB Container",
+        "type": "shell",
+        "command": "docker exec -it c1-web-db bash",
+        "group": "test",
+        "presentation": { "reveal": "always", "panel": "new" }
+      },
+      {
+        "label": "🐚 Shell: User Container",
+        "type": "shell",
+        "command": "docker exec -it c3-user bash",
+        "group": "test",
+        "presentation": { "reveal": "always", "panel": "new" }
+      },
+      {
+        "label": "✅ Validate Snort Config",
+        "type": "shell",
+        "command": "docker exec c2-snort-acl snort -T -c /etc/snort/snort.conf",
+        "group": "test",
+        "presentation": { "reveal": "always", "panel": "shared" }
+      },
+      {
+        "label": "📊 iptables Rules",
+        "type": "shell",
+        "command": "docker exec c2-snort-acl iptables -L -n -v",
+        "group": "test",
+        "presentation": { "reveal": "always", "panel": "shared" }
+      }
+    ]
+  },
+  "launch": {
+    "version": "0.2.0",
+    "configurations": [
+      {
+        "name": "🐍 Debug Dashboard (Python)",
+        "type": "python",
+        "request": "attach",
+        "connect": { "host": "localhost", "port": 5678 }
+      }
+    ]
+  }
+}

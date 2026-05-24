@@ -1,0 +1,141 @@
+# ============================================================
+#  SNORT COMMUNITY RULES - SAMPLE / PLACEHOLDER
+#  SID Range: 2000001 - 2999999
+#
+#  ⚠️  INI FILE: Rules ini adalah sample.
+#  Jalankan /scripts/update-rules.sh untuk download
+#  community rules lengkap dari snort.org
+#
+#  Source: https://www.snort.org/downloads/#rule-downloads
+#          (Community Ruleset - Free, no oinkcode required)
+# ============================================================
+
+# ─────────────────────────────────────────────────────────────
+#  COMMUNITY: WEB APPLICATION ATTACKS
+# ─────────────────────────────────────────────────────────────
+
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"COMMUNITY WEB SQL Injection Attempt -- OR"; \
+    flow:to_server,established; content:" OR 1=1"; nocase; http_uri; \
+    classtype:web-application-attack; reference:bugtraq,2380; sid:2000001; rev:5;)
+
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"COMMUNITY WEB SQL Injection -- DROP TABLE"; \
+    flow:to_server,established; content:"DROP"; nocase; content:"TABLE"; nocase; http_uri; \
+    classtype:web-application-attack; sid:2000002; rev:3;)
+
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"COMMUNITY WEB SQL Injection -- INSERT INTO"; \
+    flow:to_server,established; content:"INSERT"; nocase; content:"INTO"; nocase; http_uri; \
+    classtype:web-application-attack; sid:2000003; rev:3;)
+
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"COMMUNITY WEB SQL Injection -- EXEC xp_cmdshell"; \
+    flow:to_server,established; content:"xp_cmdshell"; nocase; http_uri; \
+    classtype:web-application-attack; reference:bugtraq,6818; sid:2000004; rev:4;)
+
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"COMMUNITY WEB SQL Injection -- WAITFOR DELAY"; \
+    flow:to_server,established; content:"WAITFOR"; nocase; content:"DELAY"; nocase; http_uri; \
+    classtype:web-application-attack; sid:2000005; rev:2;)
+
+# ─────────────────────────────────────────────────────────────
+#  COMMUNITY: SHELLCODE / EXPLOIT
+# ─────────────────────────────────────────────────────────────
+
+alert tcp any any -> $HOME_NET any (msg:"COMMUNITY SHELLCODE x86 NOOP"; \
+    content:"|90 90 90 90 90 90 90 90 90 90 90 90 90 90 90|"; \
+    classtype:shellcode-detect; sid:2001001; rev:3;)
+
+alert tcp any any -> $HOME_NET any (msg:"COMMUNITY SHELLCODE Linux x86 execve /bin/sh"; \
+    content:"|31 c0 50 68 2f 2f 73 68 68 2f 62 69 6e 89 e3|"; \
+    classtype:shellcode-detect; sid:2001002; rev:3;)
+
+alert tcp any any -> $HOME_NET any (msg:"COMMUNITY SHELLCODE Metasploit Meterpreter"; \
+    content:"|fc e8 82 00 00 00 60 89 e5 31 c0|"; \
+    classtype:shellcode-detect; sid:2001003; rev:2;)
+
+# ─────────────────────────────────────────────────────────────
+#  COMMUNITY: SCAN
+# ─────────────────────────────────────────────────────────────
+
+alert tcp any any -> $HOME_NET any (msg:"COMMUNITY SCAN Nmap OS Detection"; \
+    flags:SFPU; ttl:<6; classtype:network-scan; \
+    reference:url,nmap.org; sid:2002001; rev:3;)
+
+alert tcp any any -> $HOME_NET any (msg:"COMMUNITY SCAN Nmap Stealth Scan"; \
+    fragbits:!M; flags:!A,12; ttl:<6; \
+    classtype:network-scan; sid:2002002; rev:3;)
+
+alert udp any any -> $HOME_NET 7 (msg:"COMMUNITY SCAN Echo Request"; \
+    classtype:network-scan; sid:2002003; rev:2;)
+
+# ─────────────────────────────────────────────────────────────
+#  COMMUNITY: BACKDOOR / TROJAN
+# ─────────────────────────────────────────────────────────────
+
+alert tcp $HOME_NET any -> $EXTERNAL_NET 4444 (msg:"COMMUNITY BACKDOOR Metasploit Default Port"; \
+    flow:to_server,established; classtype:trojan-activity; sid:2003001; rev:2;)
+
+alert tcp $HOME_NET any -> $EXTERNAL_NET 31337 (msg:"COMMUNITY BACKDOOR Elite Port Activity"; \
+    flow:to_server,established; classtype:trojan-activity; sid:2003002; rev:2;)
+
+alert tcp any any -> $HOME_NET 1234 (msg:"COMMUNITY BACKDOOR SubSeven Access"; \
+    flags:S; classtype:trojan-activity; sid:2003003; rev:2;)
+
+# ─────────────────────────────────────────────────────────────
+#  COMMUNITY: ICMP
+# ─────────────────────────────────────────────────────────────
+
+alert icmp any any -> $HOME_NET any (msg:"COMMUNITY ICMP Destination Unreachable"; \
+    itype:3; classtype:bad-unknown; sid:2004001; rev:3;)
+
+alert icmp $EXTERNAL_NET any -> $HOME_NET any (msg:"COMMUNITY ICMP Traceroute"; \
+    itype:8; ttl:1; classtype:attempted-recon; sid:2004002; rev:3;)
+
+alert icmp any any -> $HOME_NET any (msg:"COMMUNITY ICMP Ping of Death"; \
+    itype:8; dsize:>10000; classtype:attempted-dos; sid:2004003; rev:3;)
+
+# ─────────────────────────────────────────────────────────────
+#  COMMUNITY: POLICY VIOLATIONS
+# ─────────────────────────────────────────────────────────────
+
+alert tcp $HOME_NET any -> $EXTERNAL_NET 6667 (msg:"COMMUNITY POLICY IRC Connection Outbound"; \
+    flow:to_server,established; content:"JOIN"; \
+    classtype:policy-violation; sid:2005001; rev:3;)
+
+alert tcp any any -> $HOME_NET 23 (msg:"COMMUNITY POLICY Telnet Connection Attempt"; \
+    flags:S; classtype:policy-violation; sid:2005002; rev:2;)
+
+alert tcp any any -> $HOME_NET 3389 (msg:"COMMUNITY POLICY RDP Connection Attempt"; \
+    flags:S; classtype:policy-violation; sid:2005003; rev:2;)
+
+# ─────────────────────────────────────────────────────────────
+#  COMMUNITY: HTTP SPECIFIC
+# ─────────────────────────────────────────────────────────────
+
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"COMMUNITY HTTP HEAD Method"; \
+    flow:to_server,established; content:"HEAD / HTTP/1"; \
+    classtype:web-application-activity; sid:2006001; rev:3;)
+
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"COMMUNITY HTTP OPTIONS Method"; \
+    flow:to_server,established; content:"OPTIONS"; http_method; \
+    classtype:web-application-activity; sid:2006002; rev:2;)
+
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"COMMUNITY HTTP TRACE Method"; \
+    flow:to_server,established; content:"TRACE"; http_method; \
+    classtype:web-application-attack; reference:bugtraq,9506; sid:2006003; rev:3;)
+
+# ─────────────────────────────────────────────────────────────
+#  COMMUNITY: MALWARE COMMUNICATION
+# ─────────────────────────────────────────────────────────────
+
+alert dns $HOME_NET any -> any 53 (msg:"COMMUNITY DNS Suspicious Long Domain"; \
+    content:"|00|"; pcre:"/[\x00][\x41-\x5a\x61-\x7a\x30-\x39\x2d]{40,}/"; \
+    classtype:bad-unknown; sid:2007001; rev:2;)
+
+alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"COMMUNITY MALWARE HTTP Beacon Pattern"; \
+    flow:to_server,established; content:"User-Agent: Mozilla"; http_header; \
+    content:"GET"; http_method; \
+    threshold:type both,track by_src,count 10,seconds 60; \
+    classtype:trojan-activity; sid:2007002; rev:2;)
+
+# ============================================================
+#  END OF COMMUNITY RULES SAMPLE
+#  Run: /scripts/update-rules.sh to get full ruleset
+# ============================================================

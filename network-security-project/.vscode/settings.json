@@ -1,0 +1,27 @@
+{
+  "files.associations": {
+    "*.rules":      "plaintext",
+    "*.conf":       "nginx",
+    "snort.conf":   "plaintext",
+    "threshold.conf": "plaintext",
+    "whitelist.txt": "plaintext",
+    "Dockerfile":   "dockerfile",
+    "Dockerfile*":  "dockerfile"
+  },
+  "shellcheck.enable": true,
+  "shellcheck.executablePath": "shellcheck",
+  "shellcheck.run": "onSave",
+
+  "python.analysis.typeCheckingMode": "basic",
+  "python.defaultInterpreterPath": "/usr/bin/python3",
+
+  "editor.bracketPairColorization.enabled": true,
+  "editor.guides.bracketPairs": "active",
+
+  "search.exclude": {
+    "**/node_modules": true,
+    "**/*.log": true,
+    "**/backups": true,
+    "**/__pycache__": true
+  }
+}

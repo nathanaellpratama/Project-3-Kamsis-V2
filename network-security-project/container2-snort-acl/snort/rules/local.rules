@@ -1,0 +1,371 @@
+# ============================================================
+#  LOCAL RULES - IDS/IPS HYBRID
+#  Network Security Lab - Custom Rules
+#
+#  SID Range: 1000001 - 1099999
+#
+#  Format:
+#    alert  = IDS mode: generate alert, PASS packet
+#    drop   = IPS mode: generate alert, DROP packet
+#    reject = IPS mode: generate alert, DROP + send RST
+#    pass   = whitelist: silently pass packet
+# ============================================================
+
+# ─────────────────────────────────────────────────────────────
+#  WHITELIST — Pass legitimate traffic first
+# ─────────────────────────────────────────────────────────────
+pass tcp 192.168.10.20 any -> 192.168.20.10 80   (msg:"WHITELIST Legitimate HTTP";  sid:1000001; rev:1;)
+pass tcp 192.168.10.20 any -> 192.168.20.10 443  (msg:"WHITELIST Legitimate HTTPS"; sid:1000002; rev:1;)
+pass icmp 192.168.10.20 any -> 192.168.20.10 any (msg:"WHITELIST ICMP ping";        sid:1000003; rev:1;)
+
+# ─────────────────────────────────────────────────────────────
+#  SCAN DETECTION (IDS: Alert Only)
+# ─────────────────────────────────────────────────────────────
+
+# Nmap SYN Scan
+alert tcp any any -> $HOME_NET any (msg:"LOCAL IDS - NMAP SYN Scan Detected"; \
+    flags:S; threshold:type both,track by_src,count 15,seconds 3; \
+    classtype:network-scan; sid:1001001; rev:3;)
+
+# Nmap NULL Scan
+alert tcp any any -> $HOME_NET any (msg:"LOCAL IDS - NMAP NULL Scan"; \
+    flags:0; classtype:network-scan; sid:1001002; rev:2;)
+
+# Nmap FIN Scan
+alert tcp any any -> $HOME_NET any (msg:"LOCAL IDS - NMAP FIN Scan"; \
+    flags:F; classtype:network-scan; sid:1001003; rev:2;)
+
+# Nmap XMAS Scan
+alert tcp any any -> $HOME_NET any (msg:"LOCAL IDS - NMAP XMAS Scan"; \
+    flags:FPU; classtype:network-scan; sid:1001004; rev:2;)
+
+# UDP Port Scan
+alert udp any any -> $HOME_NET any (msg:"LOCAL IDS - UDP Port Scan"; \
+    threshold:type both,track by_src,count 20,seconds 5; \
+    classtype:network-scan; sid:1001005; rev:2;)
+
+# ICMP Ping Biasa (IDS: setiap echo-request tercatat, 1 alert per src per 5 detik)
+# Berguna untuk monitoring siapa yang ping ke jaringan kita
+alert icmp any any -> $HOME_NET any (msg:"LOCAL IDS - ICMP Echo Request (Ping)"; \
+    itype:8; \
+    threshold:type limit,track by_src,count 1,seconds 5; \
+    classtype:icmp-event; sid:1001010; rev:2;)
+
+# ICMP Echo Reply monitoring (reply balik dari host internal)
+alert icmp $HOME_NET any -> any any (msg:"LOCAL IDS - ICMP Echo Reply (host aktif)"; \
+    itype:0; \
+    threshold:type limit,track by_src,count 1,seconds 5; \
+    classtype:icmp-event; sid:1001011; rev:1;)
+
+# ICMP Sweep (Ping Scan) — banyak target berbeda dalam waktu singkat
+alert icmp any any -> $HOME_NET any (msg:"LOCAL IDS - ICMP Sweep/Ping Scan"; \
+    itype:8; threshold:type both,track by_src,count 10,seconds 3; \
+    classtype:network-scan; sid:1001006; rev:2;)
+
+# OS Fingerprinting
+alert tcp any any -> $HOME_NET any (msg:"LOCAL IDS - OS Fingerprint Attempt"; \
+    flags:SFPU; classtype:attempted-recon; sid:1001007; rev:1;)
+
+# ─────────────────────────────────────────────────────────────
+#  BRUTE FORCE DETECTION (IDS: Alert, IPS: Drop)
+# ─────────────────────────────────────────────────────────────
+
+# SSH Brute Force - Alert
+alert tcp any any -> $HOME_NET 22 (msg:"LOCAL IDS - SSH Brute Force Attempt"; \
+    flags:S; threshold:type both,track by_src,count 5,seconds 60; \
+    classtype:attempted-admin; sid:1002001; rev:3;)
+
+# SSH Brute Force - Block after sustained attack
+drop tcp any any -> $HOME_NET 22 (msg:"LOCAL IPS - SSH Brute Force BLOCKED"; \
+    flags:S; threshold:type both,track by_src,count 20,seconds 60; \
+    classtype:attempted-admin; sid:1002002; rev:3;)
+
+# HTTP Login Brute Force - Alert
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - HTTP Login Brute Force"; \
+    flow:to_server,established; content:"POST"; http_method; \
+    content:"/login"; http_uri; \
+    threshold:type both,track by_src,count 8,seconds 30; \
+    classtype:attempted-admin; sid:1002003; rev:3;)
+
+# HTTP Login Brute Force - Block
+drop tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IPS - HTTP Brute Force BLOCKED"; \
+    flow:to_server,established; content:"POST"; http_method; \
+    content:"/login"; http_uri; \
+    threshold:type both,track by_src,count 20,seconds 30; \
+    classtype:attempted-admin; sid:1002004; rev:3;)
+
+# FTP Brute Force
+alert tcp any any -> $HOME_NET 21 (msg:"LOCAL IDS - FTP Brute Force"; \
+    flow:to_server,established; content:"PASS"; nocase; \
+    threshold:type both,track by_src,count 5,seconds 60; \
+    classtype:attempted-admin; sid:1002005; rev:2;)
+
+# ─────────────────────────────────────────────────────────────
+#  SQL INJECTION DETECTION (IDS: Alert, IPS: Drop)
+# ─────────────────────────────────────────────────────────────
+
+# Union-based SQLi
+alert tcp any any -> $SQL_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - SQL Injection UNION"; \
+    flow:to_server,established; \
+    content:"union"; nocase; http_uri; content:"select"; nocase; http_uri; \
+    classtype:web-application-attack; sid:1003001; rev:3;)
+
+drop tcp any any -> $SQL_SERVERS $HTTP_PORTS (msg:"LOCAL IPS - SQL Injection UNION BLOCKED"; \
+    flow:to_server,established; \
+    content:"union%20select"; nocase; http_uri; \
+    classtype:web-application-attack; sid:1003002; rev:3;)
+
+# Error-based SQLi
+alert tcp any any -> $SQL_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - SQL Injection Error Based"; \
+    flow:to_server,established; \
+    pcre:"/(\bOR\b|\bAND\b)\s+[\x27\x22\d]/Pi"; http_uri; \
+    classtype:web-application-attack; sid:1003003; rev:2;)
+
+# Blind SQLi (sleep/benchmark)
+alert tcp any any -> $SQL_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - SQL Blind Injection SLEEP"; \
+    flow:to_server,established; \
+    content:"sleep("; nocase; http_uri; \
+    classtype:web-application-attack; sid:1003004; rev:2;)
+
+drop tcp any any -> $SQL_SERVERS $HTTP_PORTS (msg:"LOCAL IPS - SQL Blind SLEEP BLOCKED"; \
+    flow:to_server,established; \
+    content:"sleep("; nocase; http_uri; \
+    classtype:web-application-attack; sid:1003005; rev:2;)
+
+alert tcp any any -> $SQL_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - SQL Blind BENCHMARK"; \
+    flow:to_server,established; \
+    content:"benchmark("; nocase; http_uri; \
+    classtype:web-application-attack; sid:1003006; rev:2;)
+
+# SQLMap Detect via User-Agent
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - SQLMap Tool Detected"; \
+    flow:to_server,established; content:"sqlmap"; nocase; http_header; \
+    classtype:web-application-attack; sid:1003007; rev:2;)
+
+drop tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IPS - SQLMap BLOCKED"; \
+    flow:to_server,established; content:"sqlmap"; nocase; http_header; \
+    classtype:web-application-attack; sid:1003008; rev:2;)
+
+# SQLi in POST body
+alert tcp any any -> $SQL_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - SQL Injection POST Body"; \
+    flow:to_server,established; content:"POST"; http_method; \
+    content:"union+select"; nocase; http_client_body; \
+    classtype:web-application-attack; sid:1003009; rev:2;)
+
+# ─────────────────────────────────────────────────────────────
+#  XSS DETECTION (IDS: Alert, IPS: Drop)
+# ─────────────────────────────────────────────────────────────
+
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - XSS Script Tag"; \
+    flow:to_server,established; \
+    content:"<script"; nocase; http_uri; \
+    classtype:web-application-attack; sid:1004001; rev:2;)
+
+drop tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IPS - XSS Script Tag BLOCKED"; \
+    flow:to_server,established; \
+    content:"%3Cscript"; nocase; http_uri; \
+    classtype:web-application-attack; sid:1004002; rev:2;)
+
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - XSS Event Handler"; \
+    flow:to_server,established; \
+    pcre:"/\bon(load|error|click|mouseover|focus)=/Pi"; http_uri; \
+    classtype:web-application-attack; sid:1004003; rev:2;)
+
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - XSS javascript: URI"; \
+    flow:to_server,established; \
+    content:"javascript:"; nocase; http_uri; \
+    classtype:web-application-attack; sid:1004004; rev:2;)
+
+# ─────────────────────────────────────────────────────────────
+#  PATH TRAVERSAL / LFI / RFI (IDS + IPS)
+# ─────────────────────────────────────────────────────────────
+
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - Path Traversal ../"; \
+    flow:to_server,established; \
+    content:"../"; http_uri; \
+    threshold:type both,track by_src,count 3,seconds 10; \
+    classtype:web-application-attack; sid:1005001; rev:3;)
+
+drop tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IPS - Path Traversal BLOCKED"; \
+    flow:to_server,established; \
+    content:"../../"; http_uri; \
+    classtype:web-application-attack; sid:1005002; rev:3;)
+
+# /etc/passwd access attempt
+drop tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IPS - LFI /etc/passwd BLOCKED"; \
+    flow:to_server,established; \
+    content:"etc/passwd"; http_uri; \
+    classtype:web-application-attack; sid:1005003; rev:2;)
+
+# Remote file inclusion
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - RFI Attempt"; \
+    flow:to_server,established; \
+    content:"http://"; http_uri; content:"=http"; http_uri; \
+    classtype:web-application-attack; sid:1005004; rev:2;)
+
+# ─────────────────────────────────────────────────────────────
+#  COMMAND INJECTION (IDS + IPS)
+# ─────────────────────────────────────────────────────────────
+
+drop tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IPS - Command Injection ; BLOCKED"; \
+    flow:to_server,established; \
+    pcre:"/[;&|`]\s*(ls|id|whoami|cat|wget|curl|bash|sh|cmd)/Ui"; http_uri; \
+    classtype:web-application-attack; sid:1006001; rev:3;)
+
+drop tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IPS - Command Injection POST BLOCKED"; \
+    flow:to_server,established; content:"POST"; http_method; \
+    pcre:"/[;&|`]\s*(ls|id|whoami|cat|wget|curl|bash|sh|cmd)/Ui"; http_client_body; \
+    classtype:web-application-attack; sid:1006002; rev:3;)
+
+# ─────────────────────────────────────────────────────────────
+#  DoS / DDoS DETECTION (IDS: Alert, IPS: Drop)
+# ─────────────────────────────────────────────────────────────
+
+# SYN Flood
+drop tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IPS - SYN Flood BLOCKED"; \
+    flags:S; \
+    threshold:type both,track by_src,count 100,seconds 5; \
+    classtype:attempted-dos; sid:1007001; rev:3;)
+
+# HTTP Flood (Layer 7 DoS)
+drop tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IPS - HTTP Flood BLOCKED"; \
+    flow:to_server,established; content:"GET"; http_method; \
+    threshold:type both,track by_src,count 200,seconds 10; \
+    classtype:attempted-dos; sid:1007002; rev:3;)
+
+# ICMP Flood — ALERT dulu saat mulai flood (IDS: warning awal)
+alert icmp any any -> $HOME_NET any (msg:"LOCAL IDS - ICMP Flood WARNING"; \
+    itype:8; \
+    threshold:type both,track by_src,count 15,seconds 5; \
+    classtype:attempted-dos; sid:1007006; rev:2;)
+
+# ICMP Flood — DROP saat sudah parah (IPS: blokir)
+drop icmp any any -> $HOME_NET any (msg:"LOCAL IPS - ICMP Flood BLOCKED"; \
+    itype:8; \
+    threshold:type both,track by_src,count 50,seconds 5; \
+    classtype:attempted-dos; sid:1007003; rev:3;)
+
+# ICMP Flood terus-menerus (sustained) — drop lebih agresif
+drop icmp any any -> $HOME_NET any (msg:"LOCAL IPS - ICMP Sustained Flood BLOCKED"; \
+    itype:8; \
+    threshold:type both,track by_src,count 100,seconds 10; \
+    classtype:attempted-dos; sid:1007007; rev:2;)
+
+# UDP Flood
+drop udp any any -> $HOME_NET any (msg:"LOCAL IPS - UDP Flood BLOCKED"; \
+    threshold:type both,track by_src,count 200,seconds 5; \
+    classtype:attempted-dos; sid:1007004; rev:3;)
+
+# Slowloris attack detection
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - Slowloris DoS Detected"; \
+    flow:to_server,established; \
+    content:"Connection: keep-alive"; http_header; \
+    threshold:type both,track by_src,count 20,seconds 30; \
+    classtype:attempted-dos; sid:1007005; rev:2;)
+
+# ─────────────────────────────────────────────────────────────
+#  WEB SCANNERS & RECON TOOLS (IDS + IPS)
+# ─────────────────────────────────────────────────────────────
+
+# Nikto Scanner
+drop tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IPS - Nikto Scanner BLOCKED"; \
+    flow:to_server,established; \
+    content:"Nikto"; http_header; \
+    classtype:web-application-attack; sid:1008001; rev:2;)
+
+# DirBuster / Gobuster
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - DirBuster Scanner"; \
+    flow:to_server,established; \
+    content:"DirBuster"; http_header; \
+    classtype:attempted-recon; sid:1008002; rev:2;)
+
+# Masscan
+alert tcp any any -> $HOME_NET any (msg:"LOCAL IDS - Masscan Detected"; \
+    flags:S; threshold:type both,track by_src,count 50,seconds 1; \
+    classtype:network-scan; sid:1008003; rev:2;)
+
+drop tcp any any -> $HOME_NET any (msg:"LOCAL IPS - Masscan BLOCKED"; \
+    flags:S; threshold:type both,track by_src,count 100,seconds 2; \
+    classtype:network-scan; sid:1008004; rev:2;)
+
+# Generic suspicious User-Agent
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - Suspicious Scanner User-Agent"; \
+    flow:to_server,established; \
+    pcre:"/User-Agent:[^\r\n]*(havij|acunetix|burpsuite|owasp|zaproxy|nessus|openvas)/Hi"; \
+    classtype:web-application-attack; sid:1008005; rev:3;)
+
+# ─────────────────────────────────────────────────────────────
+#  PROTOCOL ANOMALIES (IDS)
+# ─────────────────────────────────────────────────────────────
+
+# Large ICMP payload (normal ping = 32-64 byte, >500 byte = mencurigakan)
+alert icmp any any -> $HOME_NET any (msg:"LOCAL IDS - ICMP Payload Besar (>500 byte)"; \
+    itype:8; dsize:>500; \
+    threshold:type limit,track by_src,count 1,seconds 10; \
+    classtype:policy-violation; sid:1009004; rev:2;)
+
+# Large ICMP (potential tunneling — >800 byte)
+alert icmp any any -> $HOME_NET any (msg:"LOCAL IDS - Large ICMP Payload (Tunnel?)"; \
+    itype:8; dsize:>800; \
+    classtype:policy-violation; sid:1009001; rev:2;)
+
+# ICMP Oversized / Ping of Death (>1480 byte)
+drop icmp any any -> $HOME_NET any (msg:"LOCAL IPS - ICMP Ping of Death BLOCKED"; \
+    itype:8; dsize:>1480; \
+    classtype:attempted-dos; sid:1009005; rev:2;)
+
+# ICMP Fragmented (unusual, bisa dipakai untuk evasion)
+alert icmp any any -> $HOME_NET any (msg:"LOCAL IDS - ICMP Fragmented Packet"; \
+    itype:8; fragbits:M; \
+    classtype:bad-unknown; sid:1009006; rev:1;)
+
+# ICMP Destination Unreachable (informatif — mungkin ada misconfiguration)
+alert icmp any any -> $HOME_NET any (msg:"LOCAL IDS - ICMP Destination Unreachable"; \
+    itype:3; \
+    threshold:type limit,track by_dst,count 1,seconds 30; \
+    classtype:icmp-event; sid:1009007; rev:1;)
+
+# ICMP Time Exceeded — bisa dari traceroute
+alert icmp any any -> $HOME_NET any (msg:"LOCAL IDS - ICMP Time Exceeded (Traceroute?)"; \
+    itype:11; \
+    threshold:type both,track by_src,count 5,seconds 5; \
+    classtype:attempted-recon; sid:1009008; rev:1;)
+
+# Port 0 traffic
+alert tcp any 0 -> $HOME_NET any (msg:"LOCAL IDS - TCP Source Port 0"; \
+    classtype:bad-unknown; sid:1009002; rev:1;)
+
+alert udp any 0 -> $HOME_NET any (msg:"LOCAL IDS - UDP Source Port 0"; \
+    classtype:bad-unknown; sid:1009003; rev:1;)
+
+# ─────────────────────────────────────────────────────────────
+#  SPECIFIC APPLICATION ATTACKS (IPS: Block)
+# ─────────────────────────────────────────────────────────────
+
+# WordPress wp-admin brute force
+drop tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IPS - WordPress Admin Brute Force BLOCKED"; \
+    flow:to_server,established; content:"POST"; http_method; \
+    content:"/wp-login.php"; http_uri; \
+    threshold:type both,track by_src,count 5,seconds 30; \
+    classtype:web-application-attack; sid:1010001; rev:2;)
+
+# PHPMyAdmin access
+alert tcp any any -> $HTTP_SERVERS $HTTP_PORTS (msg:"LOCAL IDS - PHPMyAdmin Access Attempt"; \
+    flow:to_server,established; \
+    content:"/phpmyadmin"; nocase; http_uri; \
+    classtype:attempted-admin; sid:1010002; rev:2;)
+
+# ─────────────────────────────────────────────────────────────
+#  OUTBOUND MONITORING (from internal network)
+# ─────────────────────────────────────────────────────────────
+
+# Possible reverse shell
+alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"LOCAL IDS - Possible Reverse Shell Outbound"; \
+    flow:to_server,established; \
+    content:"/bin/bash"; \
+    classtype:shellcode-detect; sid:1011001; rev:2;)
+
+alert tcp $HOME_NET any -> $EXTERNAL_NET any (msg:"LOCAL IDS - Possible Reverse Shell nc"; \
+    flow:to_server,established; \
+    content:"-e"; content:"/sh"; distance:0; \
+    classtype:shellcode-detect; sid:1011002; rev:2;)

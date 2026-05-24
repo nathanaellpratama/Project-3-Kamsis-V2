@@ -1,0 +1,115 @@
+version: '3.8'
+
+# ============================================================
+#  NETWORK TOPOLOGY
+#  user-net (192.168.10.0/24)   <-->  snort-acl  <-->  internal-net (192.168.20.0/24)
+#  [C3: User 192.168.10.20]          [C2: 10.10 | 20.20]   [C1: Web-DB 192.168.20.10]
+# ============================================================
+
+networks:
+  user-net:
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: 192.168.10.0/24
+          gateway: 192.168.10.1
+
+  internal-net:
+    driver: bridge
+    ipam:
+      driver: default
+      config:
+        - subnet: 192.168.20.0/24
+          gateway: 192.168.20.1
+
+volumes:
+  mysql-data:
+  snort-logs:
+
+services:
+
+  # ─────────────────────────────────────────────
+  #  CONTAINER 1 : Web Server + Database
+  # ─────────────────────────────────────────────
+  web-db:
+    build:
+      context: ./container1-web-db
+      dockerfile: Dockerfile
+    container_name: c1-web-db
+    hostname: web-db
+    networks:
+      internal-net:
+        ipv4_address: 192.168.20.10
+    environment:
+      MYSQL_ROOT_PASSWORD: rootpass123
+      MYSQL_DATABASE: webapp_db
+      MYSQL_USER: webapp_user
+      MYSQL_PASSWORD: webapp_pass
+    volumes:
+      - ./container1-web-db/app:/var/www/html
+      - ./container1-web-db/db:/docker-entrypoint-initdb.d
+      - ./container1-web-db/nginx:/etc/nginx/conf.d
+      - ./container1-web-db/supervisor:/etc/supervisor/conf.d
+      - mysql-data:/var/lib/mysql
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost/health.php"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # ─────────────────────────────────────────────
+  #  CONTAINER 2 : Snort IDS/IPS + ACL (Gateway)
+  # ─────────────────────────────────────────────
+  snort-acl:
+    build:
+      context: ./container2-snort-acl
+      dockerfile: Dockerfile
+    container_name: c2-snort-acl
+    hostname: snort-acl
+    networks:
+      user-net:
+        ipv4_address: 192.168.10.10
+      internal-net:
+        ipv4_address: 192.168.20.20
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - SYS_NICE
+    sysctls:
+      - net.ipv4.ip_forward=1
+      - net.ipv4.conf.all.rp_filter=0
+      - net.ipv4.conf.eth0.rp_filter=0
+      - net.ipv4.conf.eth1.rp_filter=0
+    volumes:
+      - ./container2-snort-acl/snort:/etc/snort
+      - ./container2-snort-acl/scripts:/scripts
+      - ./container2-snort-acl/acl:/acl
+      - ./container2-snort-acl/dashboard:/dashboard
+      - snort-logs:/var/log/snort
+    ports:
+      - "8888:8888"   # Real-time monitoring dashboard
+    restart: unless-stopped
+    depends_on:
+      - web-db
+
+  # ─────────────────────────────────────────────
+  #  CONTAINER 3 : User / Client
+  # ─────────────────────────────────────────────
+  user-client:
+    build:
+      context: ./container3-user
+      dockerfile: Dockerfile
+    container_name: c3-user
+    hostname: user-client
+    networks:
+      user-net:
+        ipv4_address: 192.168.10.20
+    volumes:
+      - ./container3-user/scripts:/scripts
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+    depends_on:
+      - snort-acl

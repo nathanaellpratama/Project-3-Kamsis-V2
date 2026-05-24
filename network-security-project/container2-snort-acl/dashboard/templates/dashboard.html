@@ -1,0 +1,617 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Snort IDS/IPS Monitor — SecureLab</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.6.1/socket.io.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+/* ── Reset & Base ─────────────────────────────────────── */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:       #0a0e1a;
+  --surface:  #111827;
+  --surface2: #1a2235;
+  --border:   #1e2d45;
+  --text:     #e2e8f0;
+  --muted:    #64748b;
+  --accent:   #38bdf8;
+  --green:    #22c55e;
+  --yellow:   #f59e0b;
+  --orange:   #f97316;
+  --red:      #ef4444;
+  --purple:   #a855f7;
+  --critical: #ff3b3b;
+  --high:     #f97316;
+  --medium:   #f59e0b;
+  --info:     #38bdf8;
+}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;overflow-x:hidden}
+/* ── Header ──────────────────────────────────────────── */
+header{background:var(--surface);border-bottom:1px solid var(--border);padding:12px 24px;display:flex;justify-content:space-between;align-items:center;position:sticky;top:0;z-index:100}
+.logo{display:flex;align-items:center;gap:10px;font-size:1.1rem;font-weight:700;color:var(--accent)}
+.logo .badge{background:#0f2740;color:var(--accent);font-size:.65rem;padding:3px 8px;border-radius:10px;border:1px solid var(--accent)}
+.header-right{display:flex;align-items:center;gap:16px}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green);animation:pulse 2s infinite}
+.status-dot.offline{background:var(--red);box-shadow:0 0 6px var(--red)}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+.time-display{font-size:.8rem;color:var(--muted);font-family:monospace}
+/* ── Layout ──────────────────────────────────────────── */
+.main{display:grid;grid-template-columns:1fr 320px;gap:0;height:calc(100vh - 57px)}
+.left-panel{overflow-y:auto;padding:20px}
+.right-panel{background:var(--surface);border-left:1px solid var(--border);overflow-y:auto;display:flex;flex-direction:column}
+/* ── Stat Cards ──────────────────────────────────────── */
+.stats-row{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:20px}
+.stat-card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:16px;position:relative;overflow:hidden}
+.stat-card::before{content:'';position:absolute;top:0;left:0;right:0;height:3px}
+.stat-card.critical::before{background:var(--critical)}
+.stat-card.high::before{background:var(--high)}
+.stat-card.medium::before{background:var(--medium)}
+.stat-card.info::before{background:var(--info)}
+.stat-card .value{font-size:1.9rem;font-weight:800;line-height:1}
+.stat-card .label{font-size:.75rem;color:var(--muted);margin-top:4px;text-transform:uppercase;letter-spacing:.05em}
+.stat-card.critical .value{color:var(--critical)}
+.stat-card.high .value{color:var(--high)}
+.stat-card.medium .value{color:var(--medium)}
+.stat-card.info .value{color:var(--info)}
+/* ── Section ─────────────────────────────────────────── */
+.section{background:var(--surface);border:1px solid var(--border);border-radius:10px;margin-bottom:16px;overflow:hidden}
+.section-header{padding:12px 16px;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.section-header h3{font-size:.85rem;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+.section-body{padding:16px}
+/* ── Alert Feed ──────────────────────────────────────── */
+.alert-feed{max-height:400px;overflow-y:auto}
+.alert-item{padding:10px 12px;border-bottom:1px solid var(--border);font-size:.8rem;animation:slideIn .2s ease;cursor:default;transition:background .15s}
+.alert-item:hover{background:var(--surface2)}
+.alert-item:last-child{border-bottom:none}
+@keyframes slideIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:translateY(0)}}
+.alert-row1{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:4px}
+.alert-msg{color:var(--text);font-weight:500;flex:1;line-height:1.3}
+.alert-row2{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.alert-ts{color:var(--muted);font-family:monospace;font-size:.72rem;white-space:nowrap}
+.alert-proto{color:var(--muted);font-size:.72rem}
+.alert-ips{font-family:monospace;font-size:.72rem;color:#94a3b8}
+/* ── Severity Badges ─────────────────────────────────── */
+.sev{padding:2px 7px;border-radius:10px;font-size:.68rem;font-weight:700;text-transform:uppercase;white-space:nowrap}
+.sev.critical{background:#3d0505;color:var(--critical);border:1px solid #7f1d1d}
+.sev.high    {background:#2d1500;color:var(--high);    border:1px solid #7c2d12}
+.sev.medium  {background:#2d1f00;color:var(--medium);  border:1px solid #78350f}
+.sev.info    {background:#042038;color:var(--info);    border:1px solid #0c4a6e}
+/* ── Category Badges ─────────────────────────────────── */
+.cat{padding:2px 7px;border-radius:4px;font-size:.68rem;font-weight:600;background:var(--surface2);color:var(--muted)}
+.cat.IPS-BLOCK  {background:#2d0303;color:#ff6b6b}
+.cat.SQL-INJECT {background:#0c1f3d;color:#60a5fa}
+.cat.BRUTE-FORCE{background:#1a0f2d;color:#c084fc}
+.cat.SCAN       {background:#0a2215;color:#4ade80}
+.cat.DOS        {background:#1f0a0a;color:#f87171}
+.cat.XSS        {background:#1a1500;color:#fbbf24}
+.cat.EXPLOIT    {background:#2a0e00;color:#fb923c}
+.cat.SCANNER    {background:#0d1f1f;color:#22d3ee}
+.cat.MALWARE    {background:#1a0028;color:#d946ef}
+/* ── Chart ───────────────────────────────────────────── */
+.chart-container{position:relative;height:160px}
+/* ── Category Distribution ───────────────────────────── */
+.cat-bars{display:flex;flex-direction:column;gap:8px}
+.cat-bar-item{display:flex;align-items:center;gap:8px}
+.cat-bar-label{font-size:.75rem;color:var(--muted);width:90px;text-align:right;flex-shrink:0}
+.cat-bar-track{flex:1;height:6px;background:var(--surface2);border-radius:3px;overflow:hidden}
+.cat-bar-fill{height:100%;border-radius:3px;transition:width .5s ease}
+.cat-bar-count{font-size:.72rem;color:var(--muted);width:30px;text-align:right}
+/* ── Right Panel ─────────────────────────────────────── */
+.right-section{padding:14px 16px;border-bottom:1px solid var(--border)}
+.right-section h4{font-size:.75rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:10px}
+/* ── Blocked IPs ─────────────────────────────────────── */
+.blocked-list{display:flex;flex-direction:column;gap:4px;max-height:200px;overflow-y:auto}
+.blocked-item{display:flex;justify-content:space-between;align-items:center;padding:6px 8px;background:var(--surface2);border-radius:6px;font-size:.78rem}
+.blocked-ip{font-family:monospace;color:#fca5a5}
+.unblock-btn{background:none;border:1px solid var(--border);color:var(--muted);padding:2px 8px;border-radius:4px;cursor:pointer;font-size:.7rem;transition:all .2s}
+.unblock-btn:hover{border-color:var(--green);color:var(--green)}
+/* ── Block Form ──────────────────────────────────────── */
+.ip-form{display:flex;gap:6px;margin-bottom:8px}
+.ip-input{flex:1;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:6px 10px;border-radius:6px;font-size:.8rem;outline:none}
+.ip-input:focus{border-color:var(--accent)}
+.ip-input::placeholder{color:var(--muted)}
+.btn-sm{padding:6px 12px;border:none;border-radius:6px;cursor:pointer;font-size:.78rem;font-weight:600;transition:all .2s}
+.btn-danger{background:#7f1d1d;color:#fca5a5}
+.btn-danger:hover{background:#991b1b}
+.btn-success{background:#14532d;color:#86efac}
+.btn-success:hover{background:#166534}
+.btn-accent{background:#0c4a6e;color:#38bdf8}
+.btn-accent:hover{background:#075985}
+/* ── Top IPs ─────────────────────────────────────────── */
+.top-ip-list{display:flex;flex-direction:column;gap:4px}
+.top-ip-item{display:flex;justify-content:space-between;padding:5px 8px;background:var(--surface2);border-radius:5px;font-size:.78rem}
+.top-ip-addr{font-family:monospace;color:var(--orange)}
+.top-ip-count{color:var(--muted)}
+/* ── Rule Manager ────────────────────────────────────── */
+.rule-input{width:100%;background:var(--surface2);border:1px solid var(--border);color:var(--text);padding:8px 10px;border-radius:6px;font-size:.75rem;font-family:monospace;margin-bottom:8px;outline:none;resize:vertical;min-height:70px}
+.rule-input:focus{border-color:var(--accent)}
+.rule-btns{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:8px}
+.rule-stats{display:flex;flex-direction:column;gap:4px}
+.rule-stat-item{display:flex;justify-content:space-between;font-size:.75rem;padding:4px 0;border-bottom:1px solid var(--border)}
+.rule-stat-item:last-child{border-bottom:none}
+.rule-name{color:var(--muted)}
+.rule-nums{display:flex;gap:10px}
+.rule-num{color:var(--text);font-family:monospace}
+.rule-num span{color:var(--muted);font-size:.65rem}
+/* ── Service Status ──────────────────────────────────── */
+.service-status{display:flex;flex-direction:column;gap:6px}
+.service-item{display:flex;justify-content:space-between;align-items:center;font-size:.78rem}
+.service-name{color:var(--muted)}
+.service-badge{display:flex;align-items:center;gap:5px;font-size:.72rem;font-weight:600}
+.service-badge.online{color:var(--green)}
+.service-badge.offline{color:var(--red)}
+/* ── Toast ───────────────────────────────────────────── */
+#toast{position:fixed;bottom:20px;right:20px;z-index:999;display:flex;flex-direction:column;gap:6px}
+.toast-item{background:var(--surface);border:1px solid var(--border);padding:10px 16px;border-radius:8px;font-size:.82rem;max-width:300px;animation:slideUp .3s ease;border-left:3px solid var(--accent)}
+.toast-item.success{border-left-color:var(--green)}
+.toast-item.error{border-left-color:var(--red)}
+.toast-item.warning{border-left-color:var(--yellow)}
+@keyframes slideUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:translateY(0)}}
+/* ── Scrollbar ───────────────────────────────────────── */
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-track{background:var(--surface)}
+::-webkit-scrollbar-thumb{background:var(--border);border-radius:2px}
+::-webkit-scrollbar-thumb:hover{background:var(--muted)}
+/* ── Filter Bar ──────────────────────────────────────── */
+.filter-bar{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+.filter-btn{padding:4px 12px;background:var(--surface2);border:1px solid var(--border);color:var(--muted);border-radius:20px;cursor:pointer;font-size:.75rem;transition:all .2s}
+.filter-btn:hover,.filter-btn.active{background:var(--accent);border-color:var(--accent);color:#0a0e1a;font-weight:600}
+/* ── Counter badge ───────────────────────────────────── */
+.count-badge{background:var(--surface2);color:var(--muted);padding:2px 7px;border-radius:10px;font-size:.7rem;font-family:monospace}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="logo">
+    🛡️ Snort IDS/IPS Monitor
+    <span class="badge">HYBRID MODE</span>
+  </div>
+  <div class="header-right">
+    <div style="display:flex;align-items:center;gap:6px;font-size:.8rem">
+      <div class="status-dot" id="conn-dot"></div>
+      <span id="conn-label" style="color:var(--muted)">Connecting...</span>
+    </div>
+    <div class="time-display" id="clock">--:--:--</div>
+  </div>
+</header>
+
+<div class="main">
+  <!-- ═══════════════ LEFT PANEL ═══════════════ -->
+  <div class="left-panel">
+
+    <!-- Stats row -->
+    <div class="stats-row">
+      <div class="stat-card critical">
+        <div class="value" id="cnt-critical">0</div>
+        <div class="label">🚨 Critical</div>
+      </div>
+      <div class="stat-card high">
+        <div class="value" id="cnt-high">0</div>
+        <div class="label">⚠️ High</div>
+      </div>
+      <div class="stat-card medium">
+        <div class="value" id="cnt-medium">0</div>
+        <div class="label">🔶 Medium</div>
+      </div>
+      <div class="stat-card info">
+        <div class="value" id="cnt-total">0</div>
+        <div class="label">📊 Total</div>
+      </div>
+    </div>
+
+    <!-- Activity chart -->
+    <div class="section">
+      <div class="section-header">
+        <h3>📈 Alert Activity (15 min)</h3>
+        <span class="count-badge" id="alerts-per-min">0/min</span>
+      </div>
+      <div class="section-body">
+        <div class="chart-container">
+          <canvas id="activityChart"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Category distribution -->
+    <div class="section">
+      <div class="section-header">
+        <h3>🗂️ Attack Categories</h3>
+      </div>
+      <div class="section-body">
+        <div class="cat-bars" id="cat-bars"></div>
+      </div>
+    </div>
+
+    <!-- Live alert feed -->
+    <div class="section">
+      <div class="section-header">
+        <h3>⚡ Live Alert Feed</h3>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="count-badge" id="feed-count">0</span>
+          <button class="btn-sm btn-accent" style="padding:3px 10px;font-size:.7rem"
+            onclick="clearFeed()">Clear</button>
+        </div>
+      </div>
+      <div class="section-body" style="padding:0">
+        <!-- Filter bar -->
+        <div class="filter-bar" style="padding:10px 16px 0">
+          <button class="filter-btn active" onclick="setFilter('all', this)">All</button>
+          <button class="filter-btn" onclick="setFilter('IPS-BLOCK', this)">🚫 IPS Block</button>
+          <button class="filter-btn" onclick="setFilter('SQL-INJECT', this)">💉 SQLi</button>
+          <button class="filter-btn" onclick="setFilter('BRUTE-FORCE', this)">🔓 Brute</button>
+          <button class="filter-btn" onclick="setFilter('SCAN', this)">🔍 Scan</button>
+          <button class="filter-btn" onclick="setFilter('DOS', this)">💥 DoS</button>
+        </div>
+        <div class="alert-feed" id="alert-feed"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ═══════════════ RIGHT PANEL ═══════════════ -->
+  <div class="right-panel">
+
+    <!-- Service status -->
+    <div class="right-section">
+      <h4>⚙️ Service Status</h4>
+      <div class="service-status">
+        <div class="service-item">
+          <span class="service-name">Snort IDS/IPS</span>
+          <span class="service-badge online" id="svc-snort">
+            <span>●</span> RUNNING
+          </span>
+        </div>
+        <div class="service-item">
+          <span class="service-name">ACL / iptables</span>
+          <span class="service-badge online" id="svc-acl">
+            <span>●</span> ACTIVE
+          </span>
+        </div>
+        <div class="service-item">
+          <span class="service-name">Dashboard</span>
+          <span class="service-badge online">
+            <span>●</span> ONLINE
+          </span>
+        </div>
+        <div class="service-item">
+          <span class="service-name">Mode</span>
+          <span style="font-size:.72rem;color:var(--purple);font-weight:600">
+            🔀 IDS + IPS
+          </span>
+        </div>
+      </div>
+    </div>
+
+    <!-- Blocked IPs -->
+    <div class="right-section">
+      <h4>🚫 Blocked IPs (<span id="blocked-count">0</span>)</h4>
+      <div class="ip-form">
+        <input class="ip-input" id="block-ip-input" type="text" placeholder="192.168.x.x">
+        <button class="btn-sm btn-danger" onclick="blockIP()">Block</button>
+      </div>
+      <div class="blocked-list" id="blocked-list">
+        <div style="color:var(--muted);font-size:.78rem;text-align:center;padding:10px">
+          No IPs blocked
+        </div>
+      </div>
+    </div>
+
+    <!-- Top attackers -->
+    <div class="right-section">
+      <h4>🎯 Top Attackers</h4>
+      <div class="top-ip-list" id="top-ip-list">
+        <div style="color:var(--muted);font-size:.78rem;text-align:center;padding:6px">
+          No data yet
+        </div>
+      </div>
+    </div>
+
+    <!-- Rule management -->
+    <div class="right-section">
+      <h4>📜 Rule Management</h4>
+      <textarea class="rule-input" id="rule-input"
+        placeholder="alert tcp any any -> $HTTP_SERVERS 80 (msg:&quot;Test Rule&quot;; sid:9000001; rev:1;)"></textarea>
+      <div class="rule-btns">
+        <button class="btn-sm btn-accent" onclick="addRule()">+ Add Rule</button>
+        <button class="btn-sm btn-success" onclick="updateRules('all')">⬇ Update All</button>
+      </div>
+      <div class="rule-btns">
+        <button class="btn-sm" style="background:var(--surface2);color:var(--muted)"
+          onclick="updateRules('community')">Community</button>
+        <button class="btn-sm" style="background:var(--surface2);color:var(--muted)"
+          onclick="updateRules('et-open')">ET Open</button>
+      </div>
+      <div class="rule-stats" id="rule-stats"></div>
+    </div>
+
+  </div>
+</div>
+
+<!-- Toast container -->
+<div id="toast"></div>
+
+<script>
+// ── Socket.IO ───────────────────────────────────────────────
+const socket = io();
+let alertFilter = 'all';
+let allAlerts   = [];
+
+socket.on('connect', () => {
+  document.getElementById('conn-dot').classList.remove('offline');
+  document.getElementById('conn-label').textContent = 'Connected';
+  document.getElementById('conn-label').style.color = 'var(--green)';
+});
+socket.on('disconnect', () => {
+  document.getElementById('conn-dot').classList.add('offline');
+  document.getElementById('conn-label').textContent = 'Disconnected';
+  document.getElementById('conn-label').style.color = 'var(--red)';
+});
+
+socket.on('alert_history', data => {
+  allAlerts = data.alerts;
+  renderFeed();
+});
+
+socket.on('new_alert', alert => {
+  allAlerts.unshift(alert);
+  if (allAlerts.length > 500) allAlerts.pop();
+  renderFeed();
+  flashAlert(alert);
+});
+
+socket.on('stats_update', stats => updateStats(stats));
+
+socket.on('ip_blocked',   d => { toast(`Blocked: ${d.ip}`, 'error');   loadBlockedIPs(); });
+socket.on('ip_unblocked', d => { toast(`Unblocked: ${d.ip}`, 'success'); loadBlockedIPs(); });
+socket.on('rules_updated', d => {
+  toast(d.success ? `✅ ${d.ruleset} rules updated` : `❌ Update failed`, d.success ? 'success' : 'error');
+  loadRuleStats();
+});
+
+// ── Clock ───────────────────────────────────────────────────
+setInterval(() => {
+  document.getElementById('clock').textContent = new Date().toLocaleTimeString('id-ID');
+}, 1000);
+
+// ── Activity Chart ──────────────────────────────────────────
+const ctx = document.getElementById('activityChart').getContext('2d');
+const activityChart = new Chart(ctx, {
+  type: 'bar',
+  data: {
+    labels: [],
+    datasets: [{
+      data: [],
+      backgroundColor: 'rgba(56,189,248,0.25)',
+      borderColor: 'rgba(56,189,248,0.8)',
+      borderWidth: 1,
+      borderRadius: 3,
+    }]
+  },
+  options: {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: '#1e2d45' } },
+      y: { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: '#1e2d45' }, beginAtZero: true }
+    }
+  }
+});
+
+// ── Update stats ────────────────────────────────────────────
+function updateStats(stats) {
+  const sc = stats.severity_counts || {};
+  document.getElementById('cnt-critical').textContent = sc.critical || 0;
+  document.getElementById('cnt-high').textContent     = sc.high     || 0;
+  document.getElementById('cnt-medium').textContent   = sc.medium   || 0;
+  document.getElementById('cnt-total').textContent    = stats.total_alerts || 0;
+
+  document.getElementById('blocked-count').textContent = stats.blocked_count || 0;
+
+  // Snort status
+  const snortBadge = document.getElementById('svc-snort');
+  snortBadge.className = `service-badge ${stats.snort_running ? 'online' : 'offline'}`;
+  snortBadge.innerHTML = `<span>●</span> ${stats.snort_running ? 'RUNNING' : 'STOPPED'}`;
+
+  // Chart
+  if (stats.chart_data && stats.chart_data.length) {
+    activityChart.data.labels   = stats.chart_data.map(d => d.minute);
+    activityChart.data.datasets[0].data = stats.chart_data.map(d => d.count);
+    activityChart.update('none');
+    const recentAlerts = stats.chart_data.slice(-3).reduce((s,d) => s+d.count, 0);
+    document.getElementById('alerts-per-min').textContent = `~${Math.round(recentAlerts/3)}/min`;
+  }
+
+  // Category bars
+  const cats = stats.categories || {};
+  const total = Object.values(cats).reduce((a,b) => a+b, 0) || 1;
+  const catColors = {
+    'IPS-BLOCK':'#ff6b6b','SQL-INJECT':'#60a5fa','BRUTE-FORCE':'#c084fc',
+    'SCAN':'#4ade80','DOS':'#f87171','XSS':'#fbbf24','EXPLOIT':'#fb923c',
+    'SCANNER':'#22d3ee','MALWARE':'#d946ef','COMMUNITY':'#94a3b8','OTHER':'#475569'
+  };
+  const sorted = Object.entries(cats).sort((a,b) => b[1]-a[1]).slice(0,8);
+  document.getElementById('cat-bars').innerHTML = sorted.map(([cat,cnt]) => `
+    <div class="cat-bar-item">
+      <span class="cat-bar-label">${cat}</span>
+      <div class="cat-bar-track">
+        <div class="cat-bar-fill" style="width:${Math.round(cnt/total*100)}%;background:${catColors[cat]||'#64748b'}"></div>
+      </div>
+      <span class="cat-bar-count">${cnt}</span>
+    </div>`).join('');
+
+  // Top IPs
+  const topIPs = stats.top_ips || [];
+  document.getElementById('top-ip-list').innerHTML = topIPs.length
+    ? topIPs.map(({ip,count}) => `
+      <div class="top-ip-item">
+        <span class="top-ip-addr">${ip}</span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="top-ip-count">${count} hits</span>
+          <button class="btn-sm btn-danger" style="padding:2px 7px;font-size:.68rem"
+            onclick="blockIPDirect('${ip}')">Block</button>
+        </div>
+      </div>`).join('')
+    : '<div style="color:var(--muted);font-size:.78rem;text-align:center;padding:6px">No data yet</div>';
+
+  // Blocked list
+  renderBlockedList(stats.blocked_ips || []);
+}
+
+// ── Render alert feed ───────────────────────────────────────
+function renderFeed() {
+  const feed = document.getElementById('alert-feed');
+  const filtered = alertFilter === 'all'
+    ? allAlerts
+    : allAlerts.filter(a => a.category === alertFilter);
+  document.getElementById('feed-count').textContent = filtered.length;
+
+  const html = filtered.slice(0, 150).map(a => `
+    <div class="alert-item">
+      <div class="alert-row1">
+        <span class="alert-msg">${escHtml(a.msg)}</span>
+        <span class="sev ${a.severity}">${a.severity}</span>
+      </div>
+      <div class="alert-row2">
+        <span class="alert-ts">${a.display_ts}</span>
+        <span class="cat ${a.category}">${a.category}</span>
+        <span class="alert-proto">${a.proto}</span>
+        <span class="alert-ips">${a.src_ip}${a.src_port?':'+a.src_port:''} → ${a.dst_ip}${a.dst_port?':'+a.dst_port:''}</span>
+      </div>
+    </div>`).join('');
+  feed.innerHTML = html || '<div style="color:var(--muted);font-size:.78rem;text-align:center;padding:20px">No alerts</div>';
+}
+
+function setFilter(f, btn) {
+  alertFilter = f;
+  document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  renderFeed();
+}
+
+function clearFeed() {
+  allAlerts = [];
+  renderFeed();
+}
+
+// ── Flash effect for new critical alerts ────────────────────
+function flashAlert(alert) {
+  if (alert.severity === 'critical') {
+    document.body.style.boxShadow = 'inset 0 0 30px rgba(255,59,59,0.15)';
+    setTimeout(() => document.body.style.boxShadow = '', 500);
+  }
+}
+
+// ── Blocked IPs ─────────────────────────────────────────────
+function renderBlockedList(ips) {
+  const el = document.getElementById('blocked-list');
+  if (!ips.length) {
+    el.innerHTML = '<div style="color:var(--muted);font-size:.78rem;text-align:center;padding:10px">No IPs blocked</div>';
+    return;
+  }
+  el.innerHTML = ips.map(ip => `
+    <div class="blocked-item">
+      <span class="blocked-ip">${ip}</span>
+      <button class="unblock-btn" onclick="unblockIP('${ip}')">Unblock</button>
+    </div>`).join('');
+}
+
+function loadBlockedIPs() {
+  fetch('/api/blocked').then(r => r.json()).then(d => renderBlockedList(d.blocked_ips || []));
+}
+
+function blockIP() {
+  const ip = document.getElementById('block-ip-input').value.trim();
+  if (!ip) return;
+  fetch('/api/block', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ip, reason: 'manual-dashboard'})
+  }).then(r => r.json()).then(d => {
+    if (d.success) {
+      document.getElementById('block-ip-input').value = '';
+      loadBlockedIPs();
+    }
+  });
+}
+
+function blockIPDirect(ip) {
+  fetch('/api/block', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ip, reason:'blocked-from-top-attackers'})
+  });
+}
+
+function unblockIP(ip) {
+  fetch('/api/unblock', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ip})
+  }).then(() => loadBlockedIPs());
+}
+
+// ── Rule management ─────────────────────────────────────────
+function addRule() {
+  const rule = document.getElementById('rule-input').value.trim();
+  if (!rule) { toast('Enter a rule first', 'warning'); return; }
+  fetch('/api/rules/add', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({rule})
+  }).then(r => r.json()).then(d => {
+    if (d.success) {
+      document.getElementById('rule-input').value = '';
+      toast('Rule added!', 'success');
+      loadRuleStats();
+    } else {
+      toast(d.error || 'Error adding rule', 'error');
+    }
+  });
+}
+
+function updateRules(ruleset) {
+  toast(`Updating ${ruleset} rules...`, 'info');
+  fetch('/api/rules/update', {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({ruleset})
+  });
+}
+
+function loadRuleStats() {
+  fetch('/api/rules').then(r => r.json()).then(stats => {
+    const el = document.getElementById('rule-stats');
+    el.innerHTML = Object.entries(stats).map(([fname, s]) => `
+      <div class="rule-stat-item">
+        <span class="rule-name">${fname.replace('.rules','')}</span>
+        <div class="rule-nums">
+          <span class="rule-num">${s.alerts}<span> alert</span></span>
+          <span class="rule-num" style="color:var(--red)">${s.drops}<span> drop</span></span>
+        </div>
+      </div>`).join('');
+  });
+}
+
+// ── Toast notifications ─────────────────────────────────────
+function toast(msg, type='info') {
+  const c = document.getElementById('toast');
+  const el = document.createElement('div');
+  el.className = `toast-item ${type}`;
+  el.textContent = msg;
+  c.appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+// ── Helpers ──────────────────────────────────────────────────
+function escHtml(s) {
+  return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ── Init ──────────────────────────────────────────────────────
+loadRuleStats();
+setInterval(loadRuleStats, 30000);
+</script>
+</body>
+</html>

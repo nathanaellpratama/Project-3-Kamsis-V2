@@ -1,0 +1,18 @@
+# ============================================================
+#  WHITELIST - Trusted IPs (never blocked by monitor)
+#  Add one IP per line. Supports CIDR notation.
+#  Comments start with #
+# ============================================================
+
+# Gateway / Snort container itself
+192.168.10.10
+192.168.20.20
+
+# Loopback
+127.0.0.1
+
+# Legitimate user client (Container 3) - remove for full testing
+# 192.168.10.20
+
+# Admin workstation - add your admin IP here:
+# 192.168.10.100
